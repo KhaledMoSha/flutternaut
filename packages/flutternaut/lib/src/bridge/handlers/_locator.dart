@@ -11,8 +11,12 @@ import '../router.dart';
 /// — throws an [ArgumentError] (HTTP 400). Treating it as exact would
 /// quietly run a different comparison than the one the test asked for: a
 /// test written for a newer bridge would pass or fail for the wrong reason.
-TextMatch textMatchOf(BridgeRequest req) {
-  final raw = req.body['match'];
+TextMatch textMatchOf(BridgeRequest req) =>
+    textMatchOfValue(req.body['match']);
+
+/// [textMatchOf] for a `match` value read from anywhere in a body (a
+/// locator nested in a list).
+TextMatch textMatchOfValue(Object? raw) {
   return switch (raw) {
     null => TextMatch.exact,
     'exact' => TextMatch.exact,

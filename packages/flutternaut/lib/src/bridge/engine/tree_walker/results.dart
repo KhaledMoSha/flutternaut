@@ -78,6 +78,13 @@ enum TapRefusal {
   /// swallowed before it gets there (an `AbsorbPointer`, the Navigator right
   /// after a navigation, a list that is still scrolling).
   inputBlocked,
+
+  /// A tap reaches the target, but the control it belongs to is disabled
+  /// and nothing else takes the tap there
+  /// ([TreeWalkerDisabled.disabledTapRefusal], bridge protocol 1.12.0):
+  /// the tap would do nothing. `blocker` names the control
+  /// (`FilledButton "Log in"`).
+  disabled,
 }
 
 /// Where a tap reaches a target, or why it cannot ([TreeWalkerTap.tapReach]).

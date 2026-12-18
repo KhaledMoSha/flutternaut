@@ -178,7 +178,33 @@ class HealthHandler {
   /// the waits and the assertions too (the hint is faded out once the field
   /// is filled; the field is judged instead); taps are unchanged. A caption
   /// is never mapped for visibility or taps.
-  static const String protocolVersion = '1.11.1';
+  ///
+  /// 1.12.0 — **the package version is the protocol version from here on**
+  /// (`pubspec.yaml` `version`, pinned by
+  /// `test/bridge/package_version_test.dart`). Three additions:
+  /// (1) *No tap on a disabled control.* Every tap-like gesture — `/tap`
+  /// by key, text or semantics, a `near` tap, `/long_press`, `/multi_tap` —
+  /// is refused (422, `… its control FilledButton "Log in" is disabled —
+  /// a tap would do nothing`) when the control that owns the target says it
+  /// is disabled (a Material or Cupertino control, or a custom `*Button`
+  /// with no `onTap`; the rule behind the dump's `enabled`) and nothing on
+  /// the pointer's path reacts: nothing inside it, and no tap handler or
+  /// `Listener` around it other than a page wrapper at least half the
+  /// screen tall. The engine re-tries the step, so a tap waits for its
+  /// button to enable. `/type` and `/clear_text` refuse a disabled
+  /// `TextField` / `CupertinoTextField` (the value was written into it
+  /// before). `/tap_at` is
+  /// not gated. (2) `POST /placement` with `locators`, a list of one or two
+  /// `{key|text|semantics, match?}`, answers for each, from one frame:
+  /// `found`, `state` (`visible`, `covered`, `hidden_page`, `off_screen`,
+  /// `not_shown`), `rect` (the whole layout rect), `visible_rect`,
+  /// `covered_by` and `reason` — also for a widget under an overlay, which
+  /// no other route answers for. It takes no `nth`. (3) `GET
+  /// /screen?covered=1` adds a top-level `covered` list (`type`, `key` /
+  /// `text` / `semantics`, `rect`, `covered_by`) of the addressable widgets
+  /// under an overlay; without the parameter the answer is unchanged, and
+  /// `elements` is the same either way.
+  static const String protocolVersion = '1.12.0';
 
   final TreeWalker _walker;
   final MainThreadRunner _runner;
@@ -257,8 +283,33 @@ class HealthHandler {
 
   /// Only the widgets actually displayed on screen right now —
   /// framework scaffolding and off-screen branches pruned.
+  ///
+  /// With `?covered=1` (opt-in, bridge protocol 1.12.0) the answer adds a
+  /// top-level `covered` list — the addressable widgets under an overlay
+  /// ([TreeWalkerCovered.coveredNodes]) — read in the same frame. The dump
+  /// itself (`elements`, every `nth` and `scrollIndex`) is the same with
+  /// and without it.
   Future<Map<String, dynamic>> _screen(BridgeRequest req) async {
-    return _runner.run(() => _walker.dumpVisibleTree());
+    final covered = _flag(req, 'covered');
+    return _runner.run(() {
+      final dump = _walker.dumpVisibleTree();
+      if (!covered) return dump;
+      return {...dump, 'covered': _walker.coveredNodes()};
+    });
+  }
+
+  /// A boolean query parameter of [req]: `1` or `true` is on, absent, `0`
+  /// or `false` is off. Anything else is a 400 — a typo must not read as
+  /// "nothing is covered".
+  static bool _flag(BridgeRequest req, String name) {
+    final raw = req.raw.uri.queryParameters[name];
+    return switch (raw) {
+      null || '0' || 'false' => false,
+      '1' || 'true' => true,
+      _ => throw ArgumentError(
+          'query parameter "$name" must be 1 or 0, got "$raw"',
+        ),
+    };
   }
 
   Future<Map<String, dynamic>> _keyed(BridgeRequest req) async {

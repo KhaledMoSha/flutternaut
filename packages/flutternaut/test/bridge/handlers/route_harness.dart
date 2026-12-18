@@ -97,7 +97,23 @@ Future<(int, Map<String, dynamic>)> postRoute(
   String path,
   Map<String, dynamic> body,
 ) async {
-  final request = _FakeRequest('POST', path, body);
+  return _send(tester, router, _FakeRequest('POST', path, body));
+}
+
+/// GETs [path] (query string included) on [router] — see [postRoute].
+Future<(int, Map<String, dynamic>)> getRoute(
+  WidgetTester tester,
+  BridgeRouter router,
+  String path,
+) async {
+  return _send(tester, router, _FakeRequest('GET', path, const {}));
+}
+
+Future<(int, Map<String, dynamic>)> _send(
+  WidgetTester tester,
+  BridgeRouter router,
+  _FakeRequest request,
+) async {
   var answered = false;
   unawaited(router.handle(request));
   unawaited(request.response.answered.then((_) => answered = true));
@@ -105,7 +121,10 @@ Future<(int, Map<String, dynamic>)> postRoute(
   for (var i = 0; i < 200 && !answered; i++) {
     await tester.pump(step);
   }
-  if (!answered) fail('POST $path was not answered within 10 s of fake time');
+  if (!answered) {
+    fail('${request.method} ${request.uri} was not answered within 10 s of '
+        'fake time');
+  }
   return (request.response.statusCode, request.response.json);
 }
 

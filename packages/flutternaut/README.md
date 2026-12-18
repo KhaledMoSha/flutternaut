@@ -160,6 +160,10 @@ iproxy <bridge-port> <bridge-port> <UDID>
 
 iOS simulators share the host network, so no forwarding is needed there.
 
+## Versions
+
+The package version is the **bridge protocol version**: the `version` in `pubspec.yaml`, the `protocol_version` that `GET /health` answers and the first section of [CHANGELOG.md](CHANGELOG.md) are always the same number (a test pins them). Every change to what the bridge does or answers gets a new number, so updating the package changes your app's `pubspec.lock`, and the lock file tells you which bridge a build carries. The Flutternaut engine reads the protocol at session start and names the version it needs when an app's bridge is older.
+
 ## Requirements
 
 - Dart `>=3.5.0 <4.0.0`

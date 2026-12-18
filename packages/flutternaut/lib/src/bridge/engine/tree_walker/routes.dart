@@ -284,6 +284,8 @@ extension TreeWalkerRoutes on TreeWalker {
   _RouteLayers _routeLayers() {
     final routes = _modalRoutes();
     final hidden = <ModalRoute<Object?>>{};
+    final underOpaque = <ModalRoute<Object?>>{};
+    final coveredBy = <ModalRoute<Object?>, ModalRoute<Object?>>{};
     for (var i = 0; i < routes.length; i++) {
       final route = routes[i];
       if (route.animation?.status == AnimationStatus.reverse) {
@@ -296,13 +298,18 @@ extension TreeWalkerRoutes on TreeWalker {
         final status = above.animation?.status;
         final shown = status == AnimationStatus.forward ||
             status == AnimationStatus.completed;
-        if (shown && _hidesRoutesBelow(above)) {
-          hidden.add(route);
+        if (!shown || !_hidesRoutesBelow(above)) continue;
+        hidden.add(route);
+        coveredBy.putIfAbsent(route, () => above);
+        // An opaque page anywhere above takes the whole screen: the route
+        // is not merely under an overlay.
+        if (above.opaque) {
+          underOpaque.add(route);
           break;
         }
       }
     }
-    return _RouteLayers(hidden);
+    return _RouteLayers(hidden, underOpaque: underOpaque, coveredBy: coveredBy);
   }
 
   /// Whether [route], once shown, hides the routes below it in its
@@ -319,9 +326,21 @@ extension TreeWalkerRoutes on TreeWalker {
 /// element is hidden when any route enclosing it is — a dialog on the
 /// root navigator hides a nested navigator's pages too.
 class _RouteLayers {
-  _RouteLayers(this._hidden);
+  _RouteLayers(
+    this._hidden, {
+    Set<ModalRoute<Object?>> underOpaque = const {},
+    Map<ModalRoute<Object?>, ModalRoute<Object?>> coveredBy = const {},
+  })  : _underOpaque = underOpaque,
+        _coveredBy = coveredBy;
 
   final Set<ModalRoute<Object?>> _hidden;
+
+  /// The hidden routes with a shown **opaque** page above them: nothing of
+  /// them shows, as opposed to a page dimmed under a dialog's barrier.
+  final Set<ModalRoute<Object?>> _underOpaque;
+
+  /// For a route hidden by a route above it, the first such route above.
+  final Map<ModalRoute<Object?>, ModalRoute<Object?>> _coveredBy;
 
   /// Whether [element] sits on a hidden route.
   bool hides(Element element) {
@@ -343,4 +362,66 @@ class _RouteLayers {
     final route = _routeOfScope(scope);
     return route != null && _hidden.contains(route);
   }
+
+  /// How the routes enclosing [element] hide it ([_RouteCover]): under an
+  /// opaque page when any of them is, else closing when any of them is,
+  /// else under an overlay route (a dialog, sheet, menu or barrier) — with
+  /// that route's type as `by` — or [_RouteCoverKind.none].
+  _RouteCover coverOf(Element element) {
+    if (_hidden.isEmpty) return const _RouteCover(_RouteCoverKind.none);
+    var kind = _RouteCoverKind.none;
+    String? by;
+    element.visitAncestorElements((ancestor) {
+      final route = _routeOfScope(ancestor);
+      if (route == null || !_hidden.contains(route)) return true;
+      if (_underOpaque.contains(route)) {
+        kind = _RouteCoverKind.opaquePage;
+        return false;
+      }
+      final above = _coveredBy[route];
+      if (above == null) {
+        kind = _RouteCoverKind.closing;
+      } else if (kind == _RouteCoverKind.none) {
+        kind = _RouteCoverKind.overlay;
+        by = _routeTypeName(above);
+      }
+      return true;
+    });
+    return _RouteCover(kind, by: kind == _RouteCoverKind.overlay ? by : null);
+  }
+
+  /// A route's type without its type argument: `DialogRoute`.
+  static String _routeTypeName(ModalRoute<Object?> route) {
+    final name = route.runtimeType.toString();
+    final generic = name.indexOf('<');
+    return generic < 0 ? name : name.substring(0, generic);
+  }
+}
+
+/// How a hidden route hides the widgets on it ([_RouteLayers.coverOf]).
+enum _RouteCoverKind {
+  /// The route is showing.
+  none,
+
+  /// The route is closing (its pop transition runs).
+  closing,
+
+  /// An opaque page is shown above the route.
+  opaquePage,
+
+  /// A dialog, sheet, menu or barrier route is shown above the route, and
+  /// no opaque page is.
+  overlay,
+}
+
+/// How the routes around a widget hide it, and — under an overlay route —
+/// which route is in front (`DialogRoute`).
+class _RouteCover {
+  const _RouteCover(this.kind, {this.by});
+
+  /// How the widget's route is hidden.
+  final _RouteCoverKind kind;
+
+  /// The overlay route in front, for [_RouteCoverKind.overlay].
+  final String? by;
 }

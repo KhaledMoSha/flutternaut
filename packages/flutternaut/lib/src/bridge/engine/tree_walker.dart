@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 
 import '../models/element_info.dart';
 import '../models/element_rect.dart';
+import '../models/placement_result.dart';
 import '../models/visibility_result.dart';
 
 part 'tree_walker/results.dart';
@@ -13,10 +14,13 @@ part 'tree_walker/coverage.dart';
 part 'tree_walker/routes.dart';
 part 'tree_walker/labels.dart';
 part 'tree_walker/controls.dart';
+part 'tree_walker/disabled.dart';
 part 'tree_walker/selection.dart';
 part 'tree_walker/semantics.dart';
 part 'tree_walker/near.dart';
 part 'tree_walker/visibility.dart';
+part 'tree_walker/placement.dart';
+part 'tree_walker/covered.dart';
 part 'tree_walker/scroll.dart';
 part 'tree_walker/blockers.dart';
 part 'tree_walker/tap.dart';
@@ -67,8 +71,8 @@ enum TextMatch {
 ///
 /// The class holds the static helpers; everything else is an extension on
 /// it, one concern per part file under `tree_walker/` (geometry, coverage,
-/// routes, labels, controls, semantics, near, visibility, scroll, blockers,
-/// tap, fields, find, dump).
+/// routes, labels, controls, disabled, semantics, near, visibility, placement,
+/// covered, scroll, blockers, tap, fields, find, dump).
 class TreeWalker {
   /// The addressable key string of [widget], or null when it has none.
   ///

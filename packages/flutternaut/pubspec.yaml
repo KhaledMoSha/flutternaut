@@ -1,6 +1,6 @@
 name: flutternaut
 description: "In-app HTTP bridge for Flutter E2E automation. One call in main() exposes the live widget tree (find, tap, type, scroll, assert) to the Flutternaut engine — no Semantics wrappers."
-version: 0.0.6
+version: 1.12.0
 homepage: https://flutternaut.app
 repository: https://github.com/KhaledMoSha/flutternaut
 topics:

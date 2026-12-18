@@ -132,54 +132,13 @@ class GestureDispatcher {
     int nth, {
     Duration duration = const Duration(milliseconds: 600),
   }) async {
-    final center = await resolveNearActable(anchorText, nth);
+    final center = await resolveNearActable(anchorText, nth, longPress: true);
     final reached = _reachedAt(center);
 
     final session = _beginPointer(center);
     await Future<void>.delayed(duration);
     await session.end(center, timeOffset: duration);
     return reached;
-  }
-
-  /// Resolves the point to act on for a `near` locator: the [nth]
-  /// unlabeled interactive element (left-to-right) in the row of the
-  /// unique on-screen [anchorText]. Every failure is loud and explains
-  /// itself; the resolved control passes the same hit-test gate as any
-  /// ordinary tap target.
-  Future<Offset> resolveNearActable(String anchorText, int nth) async {
-    final anchors = walker.findOnScreenElementsByText(anchorText);
-    if (anchors.isEmpty) {
-      throw ActionFailure(
-        'No on-screen text "$anchorText" to anchor near.',
-      );
-    }
-    if (anchors.length > 1) {
-      throw ActionFailure(
-        'Anchor text "$anchorText" is ambiguous: ${anchors.length} on-screen '
-        'matches — ${_describeCandidates(anchors)}. A near anchor must be '
-        'unique on screen.',
-      );
-    }
-
-    final candidates = walker.unlabeledInteractiveNear(anchors.single);
-    if (candidates.isEmpty) {
-      throw ActionFailure(
-        'No unlabeled interactive control shares the row of "$anchorText".',
-      );
-    }
-    if (nth < 0 || nth >= candidates.length) {
-      throw ActionFailure(
-        'nth $nth is out of range: ${candidates.length} unlabeled control(s) '
-        'share the row of "$anchorText".',
-      );
-    }
-
-    final element = candidates[nth];
-    await _ensureVisible(element);
-    return _confirmHittable(
-      element,
-      'control near "$anchorText" (nth $nth)',
-    );
   }
 
   /// Taps a widget whose own text matches [text] in [match] mode — equal
@@ -312,6 +271,7 @@ class GestureDispatcher {
       semantics: semantics,
       match: match,
       nth: nth,
+      longPress: true,
     );
     final reached = _reachedAt(center);
 
@@ -420,6 +380,7 @@ class GestureDispatcher {
     String? semantics,
     TextMatch match = TextMatch.exact,
     int? nth,
+    bool longPress = false,
   }) async {
     final desc = _describeLocator(
       key: key,
@@ -437,11 +398,19 @@ class GestureDispatcher {
     if (matches.isEmpty) {
       throw ActionFailure('No element found matching $desc.');
     }
+    // What the disabled gate needs to know about the step: a `semantics`
+    // locator ties a control's label run by its accessibility label (every
+    // other locator by its visible text), and a long press is taken by
+    // other listeners than a tap.
+    final gate = (
+      bySemantics: key == null && text == null && semantics != null,
+      longPress: longPress,
+    );
 
     if (matches.length == 1 && (nth == null || nth == 0)) {
       final element = matches.single;
       await _ensureVisible(element);
-      return _confirmHittable(element, desc);
+      return _confirmHittable(element, desc, gate: gate);
     }
 
     // More than one element matches. Disambiguate by what a person can see
@@ -468,7 +437,7 @@ class GestureDispatcher {
           '${_describeCandidates(visible, numbered: true)}.',
         );
       }
-      return _confirmHittable(visible[nth], desc);
+      return _confirmHittable(visible[nth], desc, gate: gate);
     }
     if (visible.length > 1) {
       final candidates = _describeCandidates(visible, numbered: true);
@@ -478,51 +447,7 @@ class GestureDispatcher {
         'to bottom, then left to right) or disambiguate with a ValueKey.',
       );
     }
-    return _confirmHittable(visible.single, desc);
-  }
-
-  /// Resolves the editable field for a `type`/`clear` target and confirms
-  /// it is on-screen and tappable, returning the point to tap to focus it
-  /// and its [EditableTextState]. Throws [ActionFailure] when the locator
-  /// resolves to no editable field, or the field is occluded / off-screen.
-  ///
-  /// Unlike [tap], the gate is applied to the *field*, since a label
-  /// locator (e.g. `InputDecoration.labelText`) is not itself the
-  /// interactive target — it merely identifies the field to type into.
-  ///
-  /// A field that already holds keyboard focus skips the gate and the
-  /// focus tap (the returned point is null): the app focused it, so it
-  /// accepts keystrokes wherever its pixels are — this is how a hidden
-  /// OTP input, focused by tapping its visible digit box, is typed into.
-  Future<(Offset?, EditableTextState)> _resolveActableField({
-    String? key,
-    String? text,
-  }) async {
-    final desc = _describeLocator(key: key, text: text);
-    final element = key != null
-        ? walker.findEditableElementByKey(key)
-        : (text != null ? walker.findEditableElementByText(text) : null);
-    if (element == null) {
-      throw ActionFailure('No editable text field found for $desc.');
-    }
-    final state = walker.editableStateOf(element);
-    if (state == null) {
-      throw ActionFailure(
-        '$desc resolved to a widget that is not an editable text field.',
-      );
-    }
-    if (state.widget.focusNode.hasFocus) return (null, state);
-
-    await _ensureVisible(element);
-    return (_confirmHittable(element, desc), state);
-  }
-
-  /// Taps [point] to focus a field before driving its text value.
-  Future<void> _focusField(Offset point) async {
-    final session = _beginPointer(point);
-    await _pumpFrames();
-    await session.end(point);
-    await _pumpFrames(count: 3);
+    return _confirmHittable(visible.single, desc, gate: gate);
   }
 
   /// All elements matching the given locator (every match, for ambiguity

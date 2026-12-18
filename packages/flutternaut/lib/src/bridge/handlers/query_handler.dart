@@ -4,7 +4,7 @@ import '../router.dart';
 import '_locator.dart';
 
 /// Handles query endpoints: read, get_text, is_visible, is_enabled,
-/// is_selected.
+/// is_selected, placement.
 class QueryHandler {
   final TreeWalker _walker;
   final MainThreadRunner _runner;
@@ -19,6 +19,7 @@ class QueryHandler {
     router.post('/is_visible', _isVisible);
     router.post('/is_enabled', _isEnabled);
     router.post('/is_selected', _isSelected);
+    router.post('/placement', _placement);
   }
 
   Future<Map<String, dynamic>> _read(BridgeRequest req) async {
@@ -122,4 +123,79 @@ class QueryHandler {
       };
     });
   }
+
+  /// Where the one or two widgets named by `locators` are, and what a
+  /// person sees of each ([TreeWalkerPlacement.placementOf]) — answered in
+  /// one frame, so two rects compared with each other were measured
+  /// together. Each locator is `{key | text | semantics, match?}`; `nth` is
+  /// not taken (a covered widget is in no `nth` list).
+  Future<Map<String, dynamic>> _placement(BridgeRequest req) async {
+    final locators = _placementLocators(req);
+    return _runner.run<Map<String, dynamic>>(() {
+      return {
+        'placements': [
+          for (final locator in locators)
+            _walker
+                .placementOf(
+                  key: locator.key,
+                  text: locator.text,
+                  semantics: locator.semantics,
+                  match: locator.match,
+                )
+                .toJson(),
+        ],
+      };
+    });
+  }
+
+  /// The `locators` of a `/placement` request, validated: a list of one or
+  /// two objects, each with a `key`, `text` or `semantics` string and an
+  /// optional `match`. Anything else is a 400.
+  static List<_PlacementLocator> _placementLocators(BridgeRequest req) {
+    final raw = req.body['locators'];
+    if (raw is! List || raw.isEmpty || raw.length > 2) {
+      throw ArgumentError('"locators" must be a list of one or two locators');
+    }
+    return [for (final entry in raw) _placementLocator(entry)];
+  }
+
+  static _PlacementLocator _placementLocator(Object? entry) {
+    if (entry is! Map<String, dynamic>) {
+      throw ArgumentError('each locator must be an object with a "key", '
+          '"text" or "semantics" field');
+    }
+    if (entry.containsKey('nth')) {
+      throw ArgumentError('/placement takes no "nth": a covered widget is in '
+          'no nth list — give the widget a key');
+    }
+    String? field(String name) {
+      if (!entry.containsKey(name)) return null;
+      final value = entry[name];
+      if (value is String && value.isNotEmpty) return value;
+      throw ArgumentError('a locator\'s "$name" must be a non-empty string, '
+          'got ${value is String ? '""' : value}');
+    }
+
+    final key = field('key');
+    final text = field('text');
+    final semantics = field('semantics');
+    if (key == null && text == null && semantics == null) {
+      throw ArgumentError('each locator needs a "key", "text" or "semantics" '
+          'field');
+    }
+    return (
+      key: key,
+      text: key == null ? text : null,
+      semantics: key == null && text == null ? semantics : null,
+      match: textMatchOfValue(entry['match']),
+    );
+  }
 }
+
+/// One locator of a `/placement` request.
+typedef _PlacementLocator = ({
+  String? key,
+  String? text,
+  String? semantics,
+  TextMatch match,
+});

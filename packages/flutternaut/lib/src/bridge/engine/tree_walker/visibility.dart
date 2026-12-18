@@ -158,7 +158,12 @@ extension TreeWalkerVisibility on TreeWalker {
     String desc,
   ) {
     final info = extractInfo(element);
-    VisibilityResult hidden(String why, {bool onScreen = false}) =>
+    VisibilityResult hidden(
+      String why,
+      PlacementState state, {
+      bool onScreen = false,
+      String? coveredBy,
+    }) =>
         VisibilityResult(
           exists: true,
           visible: false,
@@ -166,34 +171,51 @@ extension TreeWalkerVisibility on TreeWalker {
           obstructed: onScreen,
           info: info,
           reason: '$desc exists but $why',
+          state: state,
+          coveredBy: coveredBy,
         );
 
-    if (info.rect == null || screen == null) return hidden('is not laid out');
+    // A widget that is not drawn is "not shown" — unless an opaque page is
+    // pushed over its page (Flutter stops laying out what is under one):
+    // then that is why.
+    final route = layers.coverOf(element);
+    final underPage = route.kind == _RouteCoverKind.opaquePage;
+    final unseen =
+        underPage ? PlacementState.hiddenPage : PlacementState.notShown;
+    if (info.rect == null || screen == null) {
+      return hidden('is not laid out', unseen);
+    }
     if (_isOffstage(element)) {
       return hidden('is offstage (an inactive tab or a page kept alive '
-          'underneath)');
+          'underneath)', unseen);
     }
     final opacity = _effectiveOpacity(element);
     if (opacity < _visibleOpacityThreshold) {
-      return hidden('is at opacity ${opacity.toStringAsFixed(2)}');
+      return hidden('is at opacity ${opacity.toStringAsFixed(2)}', unseen);
     }
     final rect = _visibleRect(element, screen);
     if (rect == null || !_showsEnough(rect)) {
-      return hidden('is off-screen or clipped to under 1 px');
+      return hidden('is off-screen or clipped to under 1 px',
+          underPage ? PlacementState.hiddenPage : PlacementState.offScreen);
     }
-    if (layers.hides(element)) {
+    if (route.kind != _RouteCoverKind.none) {
       return hidden(
         'is on a route hidden behind a dialog/sheet/page, or on a route '
         'that is closing',
+        route.kind == _RouteCoverKind.overlay
+            ? PlacementState.covered
+            : unseen,
         onScreen: true,
+        coveredBy: route.by,
       );
     }
     if (_coverage(element, screen) == _Coverage.covered) {
-      final center = rect.center;
-      final blocker = _coverAt(element, center);
+      final blocker = _coverAt(element, rect.center) ?? 'another widget';
       return hidden(
-        'is covered by ${blocker ?? 'another widget'} at every point',
+        'is covered by $blocker at every point',
+        PlacementState.covered,
         onScreen: true,
+        coveredBy: blocker,
       );
     }
     return VisibilityResult(
